@@ -4372,13 +4372,8 @@ public class Main extends Activity {
         View.OnLongClickListener photoLong = new View.OnLongClickListener() {
             public boolean onLongClick(View v) { photoMenu(); return true; }
         };
-        // Kia: si hay un modelo 3D (.glb) se usa en lugar de la foto; si no se puede mostrar, queda la foto
-        View v3 = kiaWide() ? Car3D.create(this) : null;
-        Bitmap photo = v3 != null ? null : CarPhoto.load(this);
-        if (v3 != null) {
-            place(card, v3, px0, cy + 4, pw, ch - 8);
-            v3.setOnLongClickListener(photoLong);
-        } else if (photo != null) {
+        Bitmap photo = CarPhoto.load(this);
+        if (photo != null) {
             boolean cut = false;
             try { cut = CarPhoto.hasTransparency(photo); } catch (Throwable ignored) { }
             View pv;
@@ -4874,7 +4869,6 @@ public class Main extends Activity {
         if (id != null) e.putString("premium_theme", id); else e.remove("premium_theme");
         e.apply();
         applyAccent();
-        Car3D.release();
         rebuild();
         showSettings(C_STYLE);
         if (id != null) toast(I18n.t("Tema aplicado:") + " " + I18n.t(Prem.name(id)));
@@ -6805,103 +6799,6 @@ public class Main extends Activity {
             }).show();
     }
 
-    private static final int REQ_MODEL = 42;
-
-    private void modelMenu() {
-        if (!Car3D.supported()) { toast("El modelo 3D necesita Android 5.0 o más; se usa la foto"); return; }
-        final boolean has = Car3D.has(this);
-        String[] opts = has ? new String[]{"Elegir otro modelo (.glb)", "Buscar en la memoria", "Quitar el modelo 3D"}
-                            : new String[]{"Elegir modelo (.glb)", "Buscar en la memoria"};
-        new TB(this, dlg())
-            .setTitle("Modelo 3D del vehículo")
-            .setItems(opts, new DialogInterface.OnClickListener() {
-                public void onClick(DialogInterface d, int w) {
-                    if (w == 0) {
-                        try {
-                            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                            i.setType("*/*");
-                            i.addCategory(Intent.CATEGORY_OPENABLE);
-                            startActivityForResult(Intent.createChooser(i, "Elige el modelo (.glb)"), REQ_MODEL);
-                        } catch (Throwable e) { browseModels(); }
-                    } else if (w == 1) browseModels();
-                    else { Car3D.delete(Main.this); Car3D.release(); rebuild(); toast("Modelo 3D quitado"); }
-                }
-            }).show();
-    }
-
-    private void browseModels() {
-        final ProgressDialogLite pd = new ProgressDialogLite("Buscando modelos…");
-        new Thread(new Runnable() {
-            public void run() {
-                final List<File> found = new ArrayList<File>();
-                java.util.HashSet<String> seen = new java.util.HashSet<String>();
-                File ext = android.os.Environment.getExternalStorageDirectory();
-                String[] roots = {ext.getAbsolutePath(), "/mnt", "/storage", "/udisk", "/mnt/usb_storage"};
-                for (String r : roots) scanModels(new File(r), 4, found, seen);
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        pd.dismiss();
-                        if (found.isEmpty()) {
-                            toast("No encontré modelos (.glb). Cópialos a la memoria USB o a Download.");
-                            return;
-                        }
-                        final int n = Math.min(found.size(), 60);
-                        String[] names = new String[n];
-                        for (int i = 0; i < n; i++)
-                            names[i] = found.get(i).getName() + "  ·  " + Math.max(1, found.get(i).length() / (1024 * 1024)) + " MB";
-                        new TB(Main.this, dlg())
-                            .setTitle("Elige el modelo")
-                            .setItems(names, new DialogInterface.OnClickListener() {
-                                public void onClick(DialogInterface d, int w) {
-                                    final File f = found.get(w);
-                                    installModel(new CarPhoto.Opener() {
-                                        public InputStream open() throws Exception { return new java.io.FileInputStream(f); }
-                                    });
-                                }
-                            }).setNegativeButton("Cancelar", null).show();
-                    }
-                });
-            }
-        }).start();
-    }
-
-    private void scanModels(File dir, int depth, List<File> out, java.util.HashSet<String> seen) {
-        if (depth < 0 || dir == null || out.size() > 200) return;
-        try { if (!seen.add(dir.getCanonicalPath())) return; } catch (Throwable ignored) { }
-        File[] fs = dir.listFiles();
-        if (fs == null) return;
-        for (File f : fs) {
-            String n = f.getName().toLowerCase(ES);
-            if (f.isFile() && n.endsWith(".glb") && f.length() > 10000 && !n.startsWith(".")) out.add(f);
-        }
-        for (File f : fs) {
-            String n = f.getName();
-            if (f.isDirectory() && !n.startsWith(".") && !"Android".equals(n) && !"LOST.DIR".equals(n)) scanModels(f, depth - 1, out, seen);
-        }
-    }
-
-    private void installModel(final CarPhoto.Opener opener) {
-        final ProgressDialogLite pd = new ProgressDialogLite("Guardando el modelo…");
-        new Thread(new Runnable() {
-            public void run() {
-                String err = null;
-                try { Car3D.install(Main.this, opener.open()); } catch (Throwable e) { err = "No se pudo guardar el modelo"; }
-                final String fe = err;
-                final long size = Car3D.file(Main.this).length();
-                runOnUiThread(new Runnable() {
-                    public void run() {
-                        pd.dismiss();
-                        if (fe != null) { toast(fe); return; }
-                        rebuild();
-                        showSettings(C_VEHICLE);
-                        toast(size > 60L * 1024 * 1024 ? "Modelo guardado, pero pesa mucho: si va lento usa uno de menos de 50 MB"
-                            : Prem.kia() ? "Modelo 3D guardado" : "Modelo 3D guardado: se ve con el tema Kia");
-                    }
-                });
-            }
-        }).start();
-    }
-
     private void pickPhoto() {
         new TB(this, dlg())
             .setTitle("¿De dónde sacamos la foto?")
@@ -6926,14 +6823,6 @@ public class Main extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_HOME) { homeResult(); return; }
-        if (req == REQ_MODEL) {
-            if (res != RESULT_OK || data == null || data.getData() == null) return;
-            final android.net.Uri u = data.getData();
-            installModel(new CarPhoto.Opener() {
-                public InputStream open() throws Exception { return getContentResolver().openInputStream(u); }
-            });
-            return;
-        }
         if (req == REQ_BACKUP_CREATE || req == REQ_BACKUP_OPEN) {
             if (res == RESULT_OK && data != null && data.getData() != null) backupDocument(data.getData(), req == REQ_BACKUP_CREATE);
             return;
@@ -7934,8 +7823,6 @@ public class Main extends Activity {
         LinearLayout f = section(body, "Foto");
         row(f, "Foto del vehículo", "Se usa tal cual; si quieres, le puedes quitar el fondo", CarPhoto.load(this) != null ? "Configurada" : "Sin foto",
             new Runnable() { public void run() { photoMenu(); } });
-        row(f, "Modelo 3D del vehículo", "Un archivo .glb que gira en la tarjeta del vehículo (tema Kia). Si no hay, se usa la foto",
-            Car3D.has(this) ? "Configurado" : "Sin modelo", new Runnable() { public void run() { modelMenu(); } });
         LinearLayout un = section(body, "Unidades");
         String su = prefs.getString("speed_unit", "auto");
         segmented(un, "Velocidad", "Automático: mph en EE. UU. y Reino Unido", new String[]{"Auto", "km/h", "mph"}, "kmh".equals(su) ? 1 : "mph".equals(su) ? 2 : 0,
