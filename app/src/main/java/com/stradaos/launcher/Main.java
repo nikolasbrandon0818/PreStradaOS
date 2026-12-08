@@ -4045,9 +4045,14 @@ public class Main extends Activity {
             float top = premHeadY, hh = dockTop - (noDock ? 16 : 12) - top;
             // Kia: la música se reduce a la carátula (los mandos del volante cambian la canción) y el vehículo gana el espacio
             boolean kw = kiaWide();
-            float mw = kw ? cobColW * 0.5f : cobColW, cw = kw ? cobColW * 1.5f : cobColW;
+            float mw = kw ? cobColW * 0.75f : cobColW, cw = kw ? cobColW * 1.25f : cobColW;
             float vx = W0 - 16 - cw, px = vx - mw;
-            if (kw) buildKiaMusic(px, top, mw, hh); else buildCobMusic(px, top, cobColW, hh);
+            if (kw) {
+                // música cuadrada arriba y, debajo, el viaje del día
+                float mh = Math.min(mw, hh * 0.52f);
+                buildKiaMusic(px, top, mw, mh);
+                buildKiaTrip(px, top + mh + 10, mw, hh - mh - 10);
+            } else buildCobMusic(px, top, cobColW, hh);
             buildCobCar(vx, top, cw, hh);
         }
     }
@@ -4085,6 +4090,111 @@ public class Main extends Activity {
 
     /** Tema Kia en horizontal: música reducida a la carátula y vehículo grande. */
     private boolean kiaWide() { return Prem.kia() && !vertical; }
+
+    // ── viaje del día (tema Kia): kilómetros, tiempo en marcha, velocidad media y máxima, con la velocidad del GPS ──
+    private TextView tripKmTv, tripUnitTv, tripTimeTv, tripAvgTv, tripMaxTv;
+    private float tripM, tripS, tripMax;
+    private long tripDay = -1, tripTick, tripSaved;
+
+    private static long localDay() {
+        long now = System.currentTimeMillis();
+        return (now + java.util.TimeZone.getDefault().getOffset(now)) / 86400000L;
+    }
+
+    private void tripLoad() {
+        if (tripDay != -1) return;
+        long d = localDay();
+        if (prefs.getLong("trip_day", -1) == d) {
+            tripM = prefs.getFloat("trip_m", 0); tripS = prefs.getFloat("trip_s", 0); tripMax = prefs.getFloat("trip_max", 0);
+        }
+        tripDay = d;
+    }
+
+    private void tripSave() {
+        prefs.edit().putLong("trip_day", tripDay).putFloat("trip_m", tripM).putFloat("trip_s", tripS).putFloat("trip_max", tripMax).apply();
+        tripSaved = SystemClock.elapsedRealtime();
+    }
+
+    private void tripReset() {
+        tripLoad();
+        tripM = 0; tripS = 0; tripMax = 0; tripDay = localDay();
+        tripSave();
+        tripShow();
+    }
+
+    /** Suma un tramo con cada dato del GPS: solo cuenta si el carro va a más de 3 km/h. */
+    private void tripStep(boolean ok, float kmh) {
+        long now = SystemClock.elapsedRealtime();
+        long dt = tripTick == 0 ? 0 : now - tripTick;
+        tripTick = now;
+        if (!ok) return;
+        tripLoad();
+        if (localDay() != tripDay) { tripM = 0; tripS = 0; tripMax = 0; tripDay = localDay(); }
+        if (kmh >= 3 && dt > 0 && dt <= 10000) {
+            tripM += kmh / 3.6f * (dt / 1000f);
+            tripS += dt / 1000f;
+            if (kmh > tripMax && kmh < 260) tripMax = kmh;
+        }
+        if (now - tripSaved > 20000) tripSave();
+        tripShow();
+    }
+
+    private void tripShow() {
+        if (tripKmTv == null) return;
+        tripLoad();
+        boolean mph = useMph();
+        float k = mph ? 0.621371f : 1f;
+        tripKmTv.setText(String.format(I18n.loc, "%.1f", tripM / 1000f * k));
+        tripUnitTv.setText(mph ? "mi" : "km");
+        int mins = Math.round(tripS / 60f);
+        tripTimeTv.setText(mins >= 60 ? (mins / 60) + " h " + (mins % 60) + " min" : mins + " min");
+        float avg = tripS > 30 ? tripM / tripS * 3.6f * k : 0;
+        tripAvgTv.setText(Math.round(avg) + (mph ? " mph" : " km/h"));
+        tripMaxTv.setText(Math.round(tripMax * k) + (mph ? " mph" : " km/h"));
+    }
+
+    private void buildKiaTrip(float x, float y, float w, float hh) {
+        final FrameLayout card = new FrameLayout(this);
+        final float sk = cobSkew(w, hh) * 0.6f;
+        card.setBackground(new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
+        place(board, card, x, y, w, hh);
+        premHeadViews.add(card);
+        float tx = sk * 0.6f + 16, tw = w - tx - 14;
+        place(card, tv("Viaje de hoy", 12, MUTED, true), tx, 12, tw, 16);
+        LinearLayout big = new LinearLayout(this);
+        big.setBaselineAligned(true);
+        tripKmTv = tv("0,0", hh < 150 ? 26 : 32, TEXT, true);
+        tripUnitTv = tv("km", 14, MUTED, false);
+        tripUnitTv.setPadding((int) (6 * s), 0, 0, 0);
+        big.addView(tripKmTv);
+        big.addView(tripUnitTv);
+        float bh = hh < 150 ? 32 : 40;
+        place(card, big, tx, 30, tw, bh);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        tripTimeTv = tv("", 14, TEXT, true);
+        tripAvgTv = tv("", 14, TEXT, true);
+        tripMaxTv = tv("", 14, TEXT, true);
+        String[] lbl = {"En marcha", "Media", "Máxima"};
+        TextView[] val = {tripTimeTv, tripAvgTv, tripMaxTv};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.addView(tv(lbl[i], 12, MUTED, false), new LinearLayout.LayoutParams(0, -2, 1));
+            val[i].setGravity(Gravity.RIGHT);
+            r.addView(val[i]);
+            rows.addView(r, new LinearLayout.LayoutParams(-1, 0, 1));
+        }
+        float ry = 30 + bh + 6;
+        place(card, rows, tx, ry, tw, Math.max(48, hh - ry - 10));
+        card.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) {
+            new TB(Main.this, dlg()).setTitle("Viaje de hoy").setMessage("¿Empezar un viaje nuevo? Los kilómetros, el tiempo y las velocidades vuelven a cero.")
+                .setPositiveButton("Reiniciar", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w2) { tripReset(); toast("Viaje reiniciado"); } })
+                .setNegativeButton("Cancelar", null).show();
+            return true;
+        }});
+        tripShow();
+    }
 
     /** Música mínima: solo la carátula redonda con el avance. Tocar abre la música, deslizar cambia de canción, mantener = diagnóstico. */
     private void buildKiaMusic(float x, float y, float w, float hh) {
@@ -5876,6 +5986,7 @@ public class Main extends Activity {
     private void setGps(boolean ok, float kmh) {
         lastKmh = kmh;
         lastOk = ok;
+        tripStep(ok, kmh);
         if (idleView != null) {
             float iv = speedFix(useMph() ? kmh * 0.621371f : kmh);
             if (idleSpeedTv != null) idleSpeedTv.setText(ok ? String.valueOf(Math.round(kmh < 2 ? 0 : iv)) : "--");
