@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+#msg{position:absolute;left:0;right:0;top:45%;text-align:center;font:13px sans-serif;color:#8497A8}</style></head>
+<body><div id="msg"></div>
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="GLTFLoader.js"></script>
+<script>
+(function () {
+  var msg = document.getElementById('msg');
+  function say(t) { msg.textContent = t || ''; }
+  try {
+    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  } catch (e) { say('Este equipo no soporta 3D'); return; }
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  document.body.appendChild(renderer.domElement);
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(32, 1, 0.05, 100);
+  scene.add(new THREE.HemisphereLight(0xdfeaff, 0x1b2b3a, 0.95));
+  var key = new THREE.DirectionalLight(0xffffff, 1.0); key.position.set(3, 5, 4); scene.add(key);
+  var rim = new THREE.DirectionalLight(0x6fa6ff, 0.7); rim.position.set(-4, 2, -3); scene.add(rim);
+  var controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enablePan = false; controls.enableZoom = false; controls.enableDamping = true;
+  controls.minPolarAngle = Math.PI * 0.30; controls.maxPolarAngle = Math.PI * 0.52;
+  controls.autoRotate = true; controls.autoRotateSpeed = 1.6;
+  var idle = null;
+  controls.addEventListener('start', function () { controls.autoRotate = false; clearTimeout(idle); });
+  controls.addEventListener('end', function () { idle = setTimeout(function () { controls.autoRotate = true; }, 4000); });
+  function resize() {
+    var w = window.innerWidth || 1, h = window.innerHeight || 1;
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize); resize();
+  say('Cargando modelo…');
+  new THREE.GLTFLoader().load('car3d.glb' + location.search, function (gltf) {
+    var model = gltf.scene;
+    var box = new THREE.Box3().setFromObject(model);
+    var size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    var k = 2.4 / Math.max(size.x, size.y, size.z, 0.0001);
+    model.scale.setScalar(k);
+    model.position.set(-c.x * k, -c.y * k, -c.z * k);
+    scene.add(model);
+    var d = 4.6;
+    camera.position.set(d * 0.8, d * 0.28, d * 0.8);
+    controls.target.set(0, 0, 0); controls.update();
+    say('');
+  }, undefined, function () { say('No se pudo abrir el modelo (usa un .glb sin compresión Draco)'); });
+  (function loop() {
+    requestAnimationFrame(loop);
+    if (document.hidden) return;
+    controls.update(); renderer.render(scene, camera);
+  })();
+})();
+</script></body></html>

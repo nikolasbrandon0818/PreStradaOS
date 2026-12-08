@@ -4043,9 +4043,12 @@ public class Main extends Activity {
             buildCobCar(16 + cw, cobCardsY, cw, cobCardsH);
         } else {
             float top = premHeadY, hh = dockTop - (noDock ? 16 : 12) - top;
-            float vx = W0 - 16 - cobColW, px = vx - cobColW;
-            buildCobMusic(px, top, cobColW, hh);
-            buildCobCar(vx, top, cobColW, hh);
+            // Kia: la música se reduce a la carátula (los mandos del volante cambian la canción) y el vehículo gana el espacio
+            boolean kw = kiaWide();
+            float mw = kw ? cobColW * 0.5f : cobColW, cw = kw ? cobColW * 1.5f : cobColW;
+            float vx = W0 - 16 - cw, px = vx - mw;
+            if (kw) buildKiaMusic(px, top, mw, hh); else buildCobMusic(px, top, cobColW, hh);
+            buildCobCar(vx, top, cw, hh);
         }
     }
 
@@ -4079,6 +4082,49 @@ public class Main extends Activity {
 
     /** Centro horizontal de una tarjeta inclinada a la altura y (el borde izquierdo se corre hacia la derecha al bajar). */
     private static float cobMid(float w, float hh, float sk, float y) { return (w + sk * Math.max(0, Math.min(1, y / hh))) / 2; }
+
+    /** Tema Kia en horizontal: música reducida a la carátula y vehículo grande. */
+    private boolean kiaWide() { return Prem.kia() && !vertical; }
+
+    /** Música mínima: solo la carátula redonda con el avance. Tocar abre la música, deslizar cambia de canción, mantener = diagnóstico. */
+    private void buildKiaMusic(float x, float y, float w, float hh) {
+        final FrameLayout card = new FrameLayout(this);
+        final float sk = cobSkew(w, hh);
+        card.setBackground(new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
+        place(board, card, x, y, w, hh);
+        premHeadViews.add(card);
+        float d = Math.max(48, Math.min(w - sk - 18, hh * 0.5f));
+        float y0 = Math.max(8, (hh - d) / 2);
+        playerArt = new PlayerArt(this, s, asset("ic/music_note.png"));
+        place(card, playerArt, cobMid(w, hh, sk, y0 + d / 2) - d / 2, y0, d, d);
+        // el resto de la pantalla sigue actualizando estos datos: existen pero no se ven
+        sourceTv = tv("", 11, RED, true);
+        trackTv = tv("", 12, TEXT, true);
+        artistTv = tv("", 12, MUTED, false);
+        timePosTv = tv("", 11, MUTED, false);
+        playIc = new ImageView(this);
+        View[] hidden = {sourceTv, trackTv, artistTv, timePosTv, playIc};
+        for (View hv : hidden) { hv.setVisibility(View.GONE); card.addView(hv, new FrameLayout.LayoutParams(1, 1)); }
+        final View.OnClickListener goPrev = mediaClick(KeyEvent.KEYCODE_MEDIA_PREVIOUS), goNext = mediaClick(KeyEvent.KEYCODE_MEDIA_NEXT);
+        card.setOnTouchListener(new View.OnTouchListener() {
+            float x0, y0;
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { x0 = e.getX(); y0 = e.getY(); return false; }
+                if (e.getActionMasked() != MotionEvent.ACTION_UP) return false;
+                float dx = e.getX() - x0, dy = e.getY() - y0;
+                if (Math.abs(dx) < 40 * s || Math.abs(dx) < 2 * Math.abs(dy)) return false;
+                MotionEvent c = MotionEvent.obtain(e);
+                c.setAction(MotionEvent.ACTION_CANCEL);
+                v.onTouchEvent(c);
+                c.recycle();
+                (dx < 0 ? goNext : goPrev).onClick(v);
+                return true;
+            }
+        });
+        card.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { showPlayerDiag(); return true; } });
+        card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openMusicApp(); } });
+        renderTrack();
+    }
 
     private void buildCobMusic(float x, float y, float w, float hh) {
         final FrameLayout card = new FrameLayout(this);
@@ -4181,7 +4227,7 @@ public class Main extends Activity {
         g.addView(gpsTv);
         place(card, g, w - m - 100, 16, 100, 16);
         float stripH = 38, stripY = hh - stripH - 14;
-        float top = 36, gh = carSpeed ? Math.min(hh * 0.42f, w * 0.78f) : 0;
+        float top = 36, gh = carSpeed ? (kiaWide() ? Math.min(hh * 0.27f, w * 0.5f) : Math.min(hh * 0.42f, w * 0.78f)) : 0;
         // velocímetro
         final int speedo = carSpeed ? prefs.getInt("speedo", 0) : 0;
         LinearLayout sv = new LinearLayout(this);
@@ -4216,8 +4262,13 @@ public class Main extends Activity {
         View.OnLongClickListener photoLong = new View.OnLongClickListener() {
             public boolean onLongClick(View v) { photoMenu(); return true; }
         };
-        Bitmap photo = CarPhoto.load(this);
-        if (photo != null) {
+        // Kia: si hay un modelo 3D (.glb) se usa en lugar de la foto; si no se puede mostrar, queda la foto
+        View v3 = kiaWide() ? Car3D.create(this) : null;
+        Bitmap photo = v3 != null ? null : CarPhoto.load(this);
+        if (v3 != null) {
+            place(card, v3, px0, cy + 4, pw, ch - 8);
+            v3.setOnLongClickListener(photoLong);
+        } else if (photo != null) {
             boolean cut = false;
             try { cut = CarPhoto.hasTransparency(photo); } catch (Throwable ignored) { }
             View pv;
@@ -4645,7 +4696,21 @@ public class Main extends Activity {
         int isz = prefs.getInt("dock_icon_size", 1);
         float ik = isz == 0 ? 0.82f : isz == 2 ? 1.2f : 1f;
         float W0 = premW(), avail = W0 - 32, pillH = premPillH;
-        float itemW = Math.min(vertical ? 80 : 84, (avail - 24) / n), pillW = itemW * n + 24;
+        // Tema Kia (horizontal): el logo va en el centro de la barra y los botones se reparten a cada lado
+        final boolean kiaBar = Prem.kia() && !vertical;
+        final float kGap = kiaBar ? 190 : 0;
+        final int kL = (n + 1) / 2, kR = n - kL, kMax = Math.max(kL, kR);
+        float itemW, pillW, kHalf = 0, kSlotL = 0, kSlotR = 0;
+        if (kiaBar) {
+            itemW = Math.min(84, (avail - 24 - kGap) / (2f * kMax));
+            kHalf = itemW * kMax;
+            pillW = 2 * kHalf + kGap + 24;
+            kSlotL = kHalf / Math.max(1, kL);
+            kSlotR = kHalf / Math.max(1, kR);
+        } else {
+            itemW = Math.min(vertical ? 80 : 84, (avail - 24) / n);
+            pillW = itemW * n + 24;
+        }
         float px = (W0 - pillW) / 2, py = dockTop;
         View bg = new View(this);
         GradientDrawable d = round(Prem.pill(LIGHT), pillH / 2);
@@ -4674,9 +4739,19 @@ public class Main extends Activity {
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (sz * s), (int) (sz * s));
             lp.gravity = Gravity.CENTER;
             b.addView(iv, lp);
-            place(board, b, px + 12 + itemW * i, py, itemW, pillH);
+            float bx = px + 12 + itemW * i;
+            if (kiaBar) bx = i < kL ? px + 12 + kSlotL * i + (kSlotL - itemW) / 2
+                : px + 12 + kHalf + kGap + kSlotR * (i - kL) + (kSlotR - itemW) / 2;
+            place(board, b, bx, py, itemW, pillH);
             b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { runDock(idx); } });
             b.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { dockMenu(idx, null); return true; } });
+        }
+        if (kiaBar) {
+            ImageView lg = new ImageView(this);
+            lg.setImageBitmap(asset("kia_logo.png"));
+            lg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            float lw = kGap - 36, lh = lw * 95f / 420f;
+            place(board, lg, px + 12 + kHalf + (kGap - lw) / 2, py + (pillH - lh) / 2, lw, lh);
         }
     }
 
@@ -4689,6 +4764,7 @@ public class Main extends Activity {
         if (id != null) e.putString("premium_theme", id); else e.remove("premium_theme");
         e.apply();
         applyAccent();
+        Car3D.release();
         rebuild();
         showSettings(C_STYLE);
         if (id != null) toast(I18n.t("Tema aplicado:") + " " + I18n.t(Prem.name(id)));
@@ -6618,6 +6694,103 @@ public class Main extends Activity {
             }).show();
     }
 
+    private static final int REQ_MODEL = 42;
+
+    private void modelMenu() {
+        if (!Car3D.supported()) { toast("El modelo 3D necesita Android 5.0 o más; se usa la foto"); return; }
+        final boolean has = Car3D.has(this);
+        String[] opts = has ? new String[]{"Elegir otro modelo (.glb)", "Buscar en la memoria", "Quitar el modelo 3D"}
+                            : new String[]{"Elegir modelo (.glb)", "Buscar en la memoria"};
+        new TB(this, dlg())
+            .setTitle("Modelo 3D del vehículo")
+            .setItems(opts, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int w) {
+                    if (w == 0) {
+                        try {
+                            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                            i.setType("*/*");
+                            i.addCategory(Intent.CATEGORY_OPENABLE);
+                            startActivityForResult(Intent.createChooser(i, "Elige el modelo (.glb)"), REQ_MODEL);
+                        } catch (Throwable e) { browseModels(); }
+                    } else if (w == 1) browseModels();
+                    else { Car3D.delete(Main.this); Car3D.release(); rebuild(); toast("Modelo 3D quitado"); }
+                }
+            }).show();
+    }
+
+    private void browseModels() {
+        final ProgressDialogLite pd = new ProgressDialogLite("Buscando modelos…");
+        new Thread(new Runnable() {
+            public void run() {
+                final List<File> found = new ArrayList<File>();
+                java.util.HashSet<String> seen = new java.util.HashSet<String>();
+                File ext = android.os.Environment.getExternalStorageDirectory();
+                String[] roots = {ext.getAbsolutePath(), "/mnt", "/storage", "/udisk", "/mnt/usb_storage"};
+                for (String r : roots) scanModels(new File(r), 4, found, seen);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        if (found.isEmpty()) {
+                            toast("No encontré modelos (.glb). Cópialos a la memoria USB o a Download.");
+                            return;
+                        }
+                        final int n = Math.min(found.size(), 60);
+                        String[] names = new String[n];
+                        for (int i = 0; i < n; i++)
+                            names[i] = found.get(i).getName() + "  ·  " + Math.max(1, found.get(i).length() / (1024 * 1024)) + " MB";
+                        new TB(Main.this, dlg())
+                            .setTitle("Elige el modelo")
+                            .setItems(names, new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    final File f = found.get(w);
+                                    installModel(new CarPhoto.Opener() {
+                                        public InputStream open() throws Exception { return new java.io.FileInputStream(f); }
+                                    });
+                                }
+                            }).setNegativeButton("Cancelar", null).show();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void scanModels(File dir, int depth, List<File> out, java.util.HashSet<String> seen) {
+        if (depth < 0 || dir == null || out.size() > 200) return;
+        try { if (!seen.add(dir.getCanonicalPath())) return; } catch (Throwable ignored) { }
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            String n = f.getName().toLowerCase(ES);
+            if (f.isFile() && n.endsWith(".glb") && f.length() > 10000 && !n.startsWith(".")) out.add(f);
+        }
+        for (File f : fs) {
+            String n = f.getName();
+            if (f.isDirectory() && !n.startsWith(".") && !"Android".equals(n) && !"LOST.DIR".equals(n)) scanModels(f, depth - 1, out, seen);
+        }
+    }
+
+    private void installModel(final CarPhoto.Opener opener) {
+        final ProgressDialogLite pd = new ProgressDialogLite("Guardando el modelo…");
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null;
+                try { Car3D.install(Main.this, opener.open()); } catch (Throwable e) { err = "No se pudo guardar el modelo"; }
+                final String fe = err;
+                final long size = Car3D.file(Main.this).length();
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        pd.dismiss();
+                        if (fe != null) { toast(fe); return; }
+                        rebuild();
+                        showSettings(C_VEHICLE);
+                        toast(size > 60L * 1024 * 1024 ? "Modelo guardado, pero pesa mucho: si va lento usa uno de menos de 50 MB"
+                            : Prem.kia() ? "Modelo 3D guardado" : "Modelo 3D guardado: se ve con el tema Kia");
+                    }
+                });
+            }
+        }).start();
+    }
+
     private void pickPhoto() {
         new TB(this, dlg())
             .setTitle("¿De dónde sacamos la foto?")
@@ -6642,6 +6815,14 @@ public class Main extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_HOME) { homeResult(); return; }
+        if (req == REQ_MODEL) {
+            if (res != RESULT_OK || data == null || data.getData() == null) return;
+            final android.net.Uri u = data.getData();
+            installModel(new CarPhoto.Opener() {
+                public InputStream open() throws Exception { return getContentResolver().openInputStream(u); }
+            });
+            return;
+        }
         if (req == REQ_BACKUP_CREATE || req == REQ_BACKUP_OPEN) {
             if (res == RESULT_OK && data != null && data.getData() != null) backupDocument(data.getData(), req == REQ_BACKUP_CREATE);
             return;
@@ -7642,6 +7823,8 @@ public class Main extends Activity {
         LinearLayout f = section(body, "Foto");
         row(f, "Foto del vehículo", "Se usa tal cual; si quieres, le puedes quitar el fondo", CarPhoto.load(this) != null ? "Configurada" : "Sin foto",
             new Runnable() { public void run() { photoMenu(); } });
+        row(f, "Modelo 3D del vehículo", "Un archivo .glb que gira en la tarjeta del vehículo (tema Kia). Si no hay, se usa la foto",
+            Car3D.has(this) ? "Configurado" : "Sin modelo", new Runnable() { public void run() { modelMenu(); } });
         LinearLayout un = section(body, "Unidades");
         String su = prefs.getString("speed_unit", "auto");
         segmented(un, "Velocidad", "Automático: mph en EE. UU. y Reino Unido", new String[]{"Auto", "km/h", "mph"}, "kmh".equals(su) ? 1 : "mph".equals(su) ? 2 : 0,
