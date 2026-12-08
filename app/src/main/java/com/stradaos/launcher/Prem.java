@@ -10,17 +10,22 @@ import android.graphics.Canvas;
 final class Prem {
     private Prem() { }
 
-    static final String[] IDS = {Aurora.ID, Cobalto.ID};
+    static final String KIA = Cobalto.KIA_ID;
+    static final String[] IDS = {Aurora.ID, Cobalto.ID, KIA};
     static String style = Aurora.ID;
 
-    static boolean known(String id) { return Aurora.ID.equals(id) || Cobalto.ID.equals(id); }
+    static boolean known(String id) { return Aurora.ID.equals(id) || Cobalto.ID.equals(id) || KIA.equals(id); }
 
     /** Temas premium que se regalan a todos (lanzamiento de la 2.24). Los que vengan después se desbloquean con una donación (Fase 3). */
-    static boolean free(String id) { return Aurora.ID.equals(id) || Cobalto.ID.equals(id); }
-    static boolean cob() { return Cobalto.ID.equals(style); }
+    static boolean free(String id) { return known(id); }
+    static boolean cob() { return Cobalto.ID.equals(style) || KIA.equals(style); }
+    /** Cobalto y Kia comparten el diseño (tres columnas). */
+    static boolean cobLayout(String id) { return Cobalto.ID.equals(id) || KIA.equals(id); }
+    static boolean kia() { return KIA.equals(style); }
 
-    static String name(String id) { return Cobalto.ID.equals(id) ? "Cobalto" : "Aurora"; }
+    static String name(String id) { return KIA.equals(id) ? "Kia" : Cobalto.ID.equals(id) ? "Cobalto" : "Aurora"; }
     static String desc(String id) {
+        if (KIA.equals(id)) return "El diseño de Cobalto con el negro azulado de Kia y el azul del logo de encendido: acento, anillo del reproductor, ruta y botones.";
         return Cobalto.ID.equals(id)
             ? "Azul noche en tres columnas: el mapa se difumina hasta el reproductor de carátula redonda, y tu vehículo muestra el velocímetro arriba, su foto en el medio y el mantenimiento abajo. La temperatura va sobre el mapa."
             : "Fondo con un arco de color difuminado y granulado, tarjetas translúcidas, la hora en grande con música, vehículo y clima arriba, el mapa a lo ancho y una barra tipo píldora. El botón «Solo mapa» agranda el mapa.";

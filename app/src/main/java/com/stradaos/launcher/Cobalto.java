@@ -24,17 +24,26 @@ final class Cobalto {
     private Cobalto() { }
 
     static final String ID = "cobalto";
-    static final int BLUE = 0xFF3D7BFF, ICE = 0xFF8FD3FF;
+    static final int BLUE_C = 0xFF3D7BFF, ICE_C = 0xFF8FD3FF;
+    /** Variante «Kia»: mismo diseño, con el negro azulado de Kia y el azul del logo de encendido. */
+    static final String KIA_ID = "kia";
+    static final int KIA_BLUE = 0xFF6FA6FF, KIA_BLUE_LIGHT = 0xFF2F6FD8, KIA_ICE = 0xFF8DBBFF;
+    /** La fija Prem.style (y cada miniatura mientras se dibuja). */
+    static boolean kia;
+    static int blue() { return kia ? KIA_BLUE : BLUE_C; }
+    static int ice() { return kia ? KIA_ICE : ICE_C; }
+    /** Color de acento que usa todo el launcher cuando el tema Kia está en uso. */
+    static int kiaAccent(boolean light) { return light ? KIA_BLUE_LIGHT : KIA_BLUE; }
 
-    static int base(boolean light) { return light ? 0xFFE6ECF6 : 0xFF060B18; }
+    static int base(boolean light) { return light ? 0xFFE6ECF6 : kia ? 0xFF05141F : 0xFF060B18; }
     // tarjetas: vidrio azul con el borde de arriba un poco más claro (degradado vertical)
-    static int glassTop(boolean light) { return light ? 0xD9FFFFFF : 0x6E2D4C88; }
-    static int glassBottom(boolean light) { return light ? 0x99E4ECFA : 0x4A0F1E44; }
-    static int glassEdge(boolean light) { return light ? 0xE6FFFFFF : 0x4D6E9BFF; }
-    static int pill(boolean light) { return light ? 0x4D8FA3C7 : 0xE60A1328; }
-    static int pillEdge(boolean light) { return light ? 0xB3FFFFFF : 0x4D6E9BFF; }
+    static int glassTop(boolean light) { return light ? 0xD9FFFFFF : kia ? 0x701B4663 : 0x6E2D4C88; }
+    static int glassBottom(boolean light) { return light ? 0x99E4ECFA : kia ? 0x4A0A2233 : 0x4A0F1E44; }
+    static int glassEdge(boolean light) { return light ? 0xE6FFFFFF : kia ? 0x4D6FA6FF : 0x4D6E9BFF; }
+    static int pill(boolean light) { return light ? 0x4D8FA3C7 : kia ? 0xE6081B29 : 0xE60A1328; }
+    static int pillEdge(boolean light) { return light ? 0xB3FFFFFF : kia ? 0x4D6FA6FF : 0x4D6E9BFF; }
     static int pillIcon(boolean light) { return light ? 0xFF1C2740 : 0xFFE4ECFF; }
-    static int soft(boolean light) { return light ? 0x14000000 : 0x1F8FB4FF; }
+    static int soft(boolean light) { return light ? 0x14000000 : kia ? 0x1F6FA6FF : 0x1F8FB4FF; }
     // el mapa casi transparente: domina el color del tema y se leen las calles (como la referencia)
     static float mapAlpha(boolean light) { return light ? 0.50f : 0.45f; }
 
@@ -44,15 +53,15 @@ final class Cobalto {
         boolean tall = h > w * 1.05f;
         float big = Math.max(w, h);
         p.setShader(new LinearGradient(0, 0, 0, h,
-            light ? new int[]{0xFFF1F5FC, 0xFFE2E9F5, 0xFFD5DFEF} : new int[]{0xFF0C1834, 0xFF070D1F, 0xFF04070F},
+            light ? new int[]{0xFFF1F5FC, 0xFFE2E9F5, 0xFFD5DFEF} : kia ? new int[]{0xFF0A2234, 0xFF05141F, 0xFF030B12} : new int[]{0xFF0C1834, 0xFF070D1F, 0xFF04070F},
             new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-        glow(c, p, w * (tall ? 0.5f : 0.68f), h * (tall ? 0.62f : 0.28f), big * 0.55f, BLUE, light ? 0.20f : 0.34f);
-        glow(c, p, w * (tall ? 0.15f : 0.12f), h * (tall ? 0.18f : 0.30f), big * 0.40f, ICE, light ? 0.16f : 0.14f);
+        glow(c, p, w * (tall ? 0.5f : 0.68f), h * (tall ? 0.62f : 0.28f), big * 0.55f, blue(), light ? 0.20f : 0.34f);
+        glow(c, p, w * (tall ? 0.15f : 0.12f), h * (tall ? 0.18f : 0.30f), big * 0.40f, ice(), light ? 0.16f : 0.14f);
         // reflejo: una franja clara muy suave cerca de la barra de apps
         float ry = h * (tall ? 0.90f : 0.86f);
         p.setShader(new LinearGradient(0, ry - h * 0.08f, 0, ry + h * 0.08f,
-            new int[]{0, Aurora.a(light ? 0xFFFFFFFF : ICE, light ? 0.55f : 0.10f), 0}, null, Shader.TileMode.CLAMP));
+            new int[]{0, Aurora.a(light ? 0xFFFFFFFF : ice(), light ? 0.55f : 0.10f), 0}, null, Shader.TileMode.CLAMP));
         c.drawRect(0, ry - h * 0.08f, w, ry + h * 0.08f, p);
         p.setShader(null);
     }
@@ -134,7 +143,7 @@ final class Cobalto {
             g1x = l + rad * 0.3f; g1y = t + rad * 0.3f;
             g2x = l + sk + rad * 0.3f; g2y = bt - rad * 0.3f;
             gr = rad * 2.6f;
-            int hot = light ? 0xCCFFFFFF : 0xF2D6ECFF, mid = light ? 0x40FFFFFF : 0x807FB6FF, soft = light ? 0x30FFFFFF : 0x557FB6FF;
+            int hot = light ? 0xCCFFFFFF : kia ? 0xF2E4F0FF : 0xF2D6ECFF, mid = light ? 0x40FFFFFF : kia ? 0x806FA6FF : 0x807FB6FF, soft = light ? 0x30FFFFFF : kia ? 0x556FA6FF : 0x557FB6FF;
             g1 = new android.graphics.RadialGradient(g1x, g1y, gr, new int[]{hot, mid, 0}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
             g2 = new android.graphics.RadialGradient(g2x, g2y, gr, new int[]{hot, mid, 0}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
             h1 = new android.graphics.RadialGradient(g1x, g1y, gr * 0.8f, new int[]{soft, 0}, null, Shader.TileMode.CLAMP);
@@ -220,6 +229,8 @@ final class Cobalto {
     static final class Thumb extends View {
         final boolean portrait, light;
         boolean selected;
+        /** Miniatura de la variante Kia: pinta con su paleta (y deja la de antes al terminar). */
+        boolean kiaThumb;
         private final float s;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
@@ -259,6 +270,12 @@ final class Cobalto {
         }
 
         @Override protected void onDraw(Canvas c) {
+            boolean prev = kia;
+            kia = kiaThumb;
+            try { draw0(c); } finally { kia = prev; }
+        }
+
+        private void draw0(Canvas c) {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             float u = portrait ? w : h, rad = u * 0.06f, crad = u * 0.04f;
@@ -323,7 +340,7 @@ final class Cobalto {
         }
 
         private void map(Canvas c, float l, float t, float rt, float b, float crad, float u, boolean fadeRight) {
-            int road = light ? 0xCCFFFFFF : 0x804E6A9E;
+            int road = light ? 0xCCFFFFFF : kia ? 0x8046618E : 0x804E6A9E;
             float mw = rt - l, mh = b - t;
             c.save();
             c.clipRect(l, t, rt, b);
@@ -332,7 +349,7 @@ final class Cobalto {
             p.setColor(road);
             for (int i = 1; i < 4; i++) c.drawLine(l, t + mh * i / 4f, rt, t + mh * i / 4f - mh * 0.15f, p);
             for (int i = 1; i < 6; i++) c.drawLine(l + mw * i / 6f, t, l + mw * i / 6f + mw * 0.05f, b, p);
-            p.setColor(Aurora.a(ICE, 0.9f));
+            p.setColor(Aurora.a(ice(), 0.9f));
             p.setStrokeWidth(Math.max(2f, u * 0.026f));
             c.drawLine(l + mw * 0.2f, b, l + mw * 0.55f, t + mh * 0.3f, p);
             c.restore();
@@ -359,7 +376,7 @@ final class Cobalto {
             c.drawCircle(cx, cy, d / 2, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(1.5f, d * 0.05f));
-            p.setColor(Aurora.a(ICE, 0.7f));
+            p.setColor(Aurora.a(ice(), 0.7f));
             c.drawCircle(cx, cy, d / 2 + d * 0.09f, p);
             rr(c, cx - w * 0.28f, y + hh * 0.60f, cx + w * 0.28f, y + hh * 0.60f + hh * 0.045f, hh * 0.02f, Aurora.a(text, 0.9f));
             rr(c, cx - w * 0.18f, y + hh * 0.68f, cx + w * 0.18f, y + hh * 0.68f + hh * 0.03f, hh * 0.015f, Aurora.a(muted, 0.8f));

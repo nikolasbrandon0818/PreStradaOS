@@ -271,7 +271,7 @@ class Dlg extends AlertDialog {
             final int i = stack ? 2 - k : k;   // apilados: el principal arriba
             if (txt[i] == null) continue;
             boolean main = i == 2;
-            TextView b = text(txt[i], 16, main ? Color.WHITE : Main.TEXT, true);
+            TextView b = text(txt[i], 16, main ? Main.onAccent(Main.RED) : Main.TEXT, true);
             b.setGravity(Gravity.CENTER);
             b.setSingleLine(true);
             b.setEllipsize(TextUtils.TruncateAt.END);

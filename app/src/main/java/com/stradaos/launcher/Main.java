@@ -62,6 +62,11 @@ import java.util.Locale;
 public class Main extends Activity {
 
     static int RED = 0xFFFE3211;   // color de acento (configurable)
+    /** Color del texto o del ícono sobre un fondo de acento: negro azulado si el acento es claro (tema Kia), blanco si no. */
+    static int onAccent(int c) {
+        double l = (0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) / 255.0;
+        return l > 0.6 ? 0xFF05141F : 0xFFFFFFFF;
+    }
     static int BG = 0xFF15171C;
     static int CARD = 0xFF1E2128;
     static int INNER = 0xFF262A33;
@@ -1183,6 +1188,7 @@ public class Main extends Activity {
         // 2.24: tema premium «Aurora»: su propia distribución (la barra lateral y la compacta no aplican)
         premium = premiumActive();
         Prem.style = premium ? prefs.getString("premium_theme", Aurora.ID) : Aurora.ID;
+        Cobalto.kia = Prem.kia();
         mapOnly = premium && !Prem.cob() && prefs.getBoolean("prem_map_only", false);   // Cobalto es fijo: sin «Solo mapa»
         if (premium) { sideDock = false; compactDock = false; }
         // Lienzo virtual: 1024x600. Con la barra lateral los botones salen de abajo y el lienzo queda más bajo
@@ -4681,6 +4687,7 @@ public class Main extends Activity {
         SharedPreferences.Editor e = prefs.edit();
         if (id != null) e.putString("premium_theme", id); else e.remove("premium_theme");
         e.apply();
+        applyAccent();
         rebuild();
         showSettings(C_STYLE);
         if (id != null) toast(I18n.t("Tema aplicado:") + " " + I18n.t(Prem.name(id)));
@@ -4712,7 +4719,7 @@ public class Main extends Activity {
             col.setOrientation(LinearLayout.VERTICAL);
             View th;
             boolean sel = inUse && (i == 1) == LIGHT;
-            if (Cobalto.ID.equals(id)) { Cobalto.Thumb t = new Cobalto.Thumb(this, s, portrait, i == 1); t.selected = sel; th = t; }
+            if (Prem.cobLayout(id)) { Cobalto.Thumb t = new Cobalto.Thumb(this, s, portrait, i == 1); t.kiaThumb = Prem.KIA.equals(id); t.selected = sel; th = t; }
             else { Aurora.Thumb t = new Aurora.Thumb(this, s, portrait, i == 1); t.selected = sel; th = t; }
             col.addView(th, new LinearLayout.LayoutParams(-1, -2));
             TextView cap = tv(i == 0 ? "Oscuro" : "Claro", 11, MUTED, false);
@@ -4755,7 +4762,7 @@ public class Main extends Activity {
         mode.setPadding(0, (int) (6 * s), 0, 0);
         info.addView(mode);
         if (unlocked) {
-            TextView btn = tv(inUse ? "Quitar el tema premium" : "Aplicar", 14, inUse ? TEXT : 0xFFFFFFFF, true);
+            TextView btn = tv(inUse ? "Quitar el tema premium" : "Aplicar", 14, inUse ? TEXT : onAccent(RED), true);
             btn.setText(btn.getText() + " ");   // en negrita la última letra se recortaba
             btn.setEllipsize(null);
             btn.setGravity(Gravity.CENTER);
@@ -5708,7 +5715,7 @@ public class Main extends Activity {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (ic * s), (int) (ic * s));
         lp.gravity = Gravity.CENTER;
         ImageView iv = icon(name, ic);
-        if (color == RED) iv.clearColorFilter();
+        if (color == RED) { if (onAccent(RED) == 0xFFFFFFFF) iv.clearColorFilter(); else iv.setColorFilter(onAccent(RED)); }
         f.addView(iv, lp);
         return f;
     }
@@ -6407,6 +6414,8 @@ public class Main extends Activity {
 
     private void applyAccent() {
         RED = prefs.getInt("accent", 0xFFFE3211);
+        // Tema Kia en uso: el acento es el azul del logo de encendido (más oscuro en modo claro para que se lea)
+        if (premiumActive() && Prem.KIA.equals(prefs.getString("premium_theme", null))) RED = Cobalto.kiaAccent(LIGHT);
         int r = (RED >> 16) & 255, g = (RED >> 8) & 255, b = RED & 255;
         int br = (BG >> 16) & 255, bgc = (BG >> 8) & 255, bb = BG & 255, pct = LIGHT ? 16 : 18;
         RED_DARK = 0xFF000000 | ((r * pct / 100 + br * (100 - pct) / 100) << 16) | ((g * pct / 100 + bgc * (100 - pct) / 100) << 8) | (b * pct / 100 + bb * (100 - pct) / 100);
@@ -7465,7 +7474,7 @@ public class Main extends Activity {
             multiLine(nm);
             nameRow.addView(nm, new LinearLayout.LayoutParams(0, -2, 1));
             if (inUse && !portrait) {
-                TextView badge = tv("En uso", 11, 0xFFFFFFFF, true);
+                TextView badge = tv("En uso", 11, onAccent(RED), true);
                 badge.setBackground(round(RED, 10));
                 badge.setPadding((int) (8 * s), (int) (2 * s), (int) (8 * s), (int) (2 * s));
                 nameRow.addView(badge);
@@ -7473,7 +7482,7 @@ public class Main extends Activity {
             cell.addView(nameRow);
             if (inUse && portrait) {
                 // celda angosta: la etiqueta va debajo del nombre para que no lo corte
-                TextView badge = tv("En uso", 11, 0xFFFFFFFF, true);
+                TextView badge = tv("En uso", 11, onAccent(RED), true);
                 badge.setBackground(round(RED, 10));
                 badge.setPadding((int) (8 * s), (int) (2 * s), (int) (8 * s), (int) (2 * s));
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
