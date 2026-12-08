@@ -3137,13 +3137,14 @@ public class Main extends Activity {
         b.setBackground(round(color, 14));
         b.setPadding((int) (12 * s), 0, (int) (8 * s), 0);
         ImageView pic = icon(ic, 26);
-        if (filled) pic.clearColorFilter();
+        int onFill = onAccent(color);   // blanco con el acento de siempre; negro azulado si el acento es claro (tema Kia)
+        if (filled) { if (onFill == 0xFFFFFFFF) pic.clearColorFilter(); else pic.setColorFilter(onFill); }
         b.addView(pic, new LinearLayout.LayoutParams((int) (26 * s), (int) (26 * s)));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding((int) (10 * s), 0, 0, 0);
-        col.addView(tv(title, 15, filled ? Color.WHITE : TEXT, true));
-        TextView sub = tv("", 11, filled ? 0xD9FFFFFF : MUTED, false);
+        col.addView(tv(title, 15, filled ? onFill : TEXT, true));
+        TextView sub = tv("", 11, filled ? ((onFill & 0x00FFFFFF) | 0xD9000000) : MUTED, false);
         sub.setPadding(0, (int) (3 * s), 0, 0);
         col.addView(sub);
         b.addView(col, new LinearLayout.LayoutParams(-1, -2));
