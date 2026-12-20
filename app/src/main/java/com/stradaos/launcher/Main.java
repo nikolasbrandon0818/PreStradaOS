@@ -4024,7 +4024,7 @@ public class Main extends Activity {
             bottom = cobCardsY;   // el difuminado termina donde empiezan las tarjetas
         } else {
             cobColW = 256 + Math.min(60, Math.max(0, ex) / 6f);
-            float px = W0 - 16 - (Prem.kia() ? 1.8f : 2f) * cobColW;   // reproductor y vehículo pegados (Kia: columnas más angostas, más mapa)
+            float px = W0 - 16 - (Prem.kia() ? 1.95f : 2f) * cobColW;   // reproductor y vehículo pegados (Kia: columnas más angostas, más mapa)
             mapY = premHeadY + (cobTempH > 0 ? cobTempH + 8 : 0);
             // el difuminado termina donde empieza el reproductor (un poco por debajo de su borde inclinado)
             mapW = px - 16 + cobSkew(cobColW, bottom - premHeadY) * 0.5f;
@@ -4047,7 +4047,7 @@ public class Main extends Activity {
             float top = premHeadY, hh = dockTop - (noDock ? 16 : 12) - top;
             // Kia: la música se reduce a la carátula (los mandos del volante cambian la canción) y el vehículo gana el espacio
             boolean kw = kiaWide();
-            float mw = kw ? cobColW * 1.0f : cobColW, cw = kw ? cobColW * 0.8f : cobColW;
+            float mw = kw ? cobColW * 0.95f : cobColW, cw = kw ? cobColW * 1.0f : cobColW;
             float vx = W0 - 16 - cw, px = vx - mw;
             if (kw) {
                 // música horizontal con mandos arriba y, debajo, los avisos del vehículo
