@@ -4163,7 +4163,7 @@ public class Main extends Activity {
             Object[] it = items.get(i);
             double f = (Double) it[0];
             final int idx = (Integer) it[4];
-            int col = f <= 0 ? AL_DUE : f < 0.15 ? AL_WARN : AL_OK;
+            int col = f < 0.05 ? AL_DUE : f < 0.15 ? AL_WARN : AL_OK;   // ámbar a menos del 15 %, rojo a menos del 5 % y cuando ya toca
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -4177,7 +4177,7 @@ public class Main extends Activity {
             nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
             nm.setPadding((int) (8 * s), 0, (int) (6 * s), 0);
             top.addView(nm, new LinearLayout.LayoutParams(0, -2, 1));
-            TextView lf = tv((String) it[3], 13, f <= 0 || f < 0.15 ? col : MUTED, true);
+            TextView lf = tv((String) it[3], 13, f < 0.15 ? col : MUTED, true);
             lf.setSingleLine(true);
             top.addView(lf);
             row.addView(top, new LinearLayout.LayoutParams(-1, -2));
