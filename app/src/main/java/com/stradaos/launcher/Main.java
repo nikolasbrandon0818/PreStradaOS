@@ -464,6 +464,7 @@ public class Main extends Activity {
             try { Modern.ensurePermissions(this, 77); } catch (Throwable ignored) { }
         }
         if (mediaWatcher != null) mediaWatcher.start();
+        Kia.start();
         guardUsb();
         maybeWeather();
         h.postDelayed(new Runnable() { public void run() { autoChecks(); } }, 4000);
@@ -620,6 +621,7 @@ public class Main extends Activity {
     protected void onPause() {
         super.onPause();
         h.removeCallbacks(idleRun);
+        Kia.stop();
         stopGps();
         h.removeCallbacks(ticker);
         h.removeCallbacks(progressTick);
@@ -4027,7 +4029,7 @@ public class Main extends Activity {
             float px = W0 - 16 - (Prem.kia() ? 1.95f : 2f) * cobColW;   // reproductor y vehículo pegados (Kia: columnas más angostas, más mapa)
             mapY = premHeadY + (cobTempH > 0 ? cobTempH + 8 : 0);
             // el difuminado termina donde empieza el reproductor (un poco por debajo de su borde inclinado)
-            mapW = px - 16 + cobSkew(cobColW, bottom - premHeadY) * 0.5f;
+            mapW = px - 16 + (Prem.kia() ? 0 : cobSkew(cobColW, bottom - premHeadY) * 0.5f);
         }
         mapH = Math.max(120, bottom - mapY);
         cardH = mapH; rowY = mapY; insL = insR = 0;
@@ -4037,6 +4039,9 @@ public class Main extends Activity {
     private void buildCobalto() {
         premHeadViews.clear();
         kiaAlertsBox = null;
+        Kia.lightOn = prefs.getBoolean("kia_light", true);
+        Kia.limitKmh = prefs.getInt("kia_limit", 0);
+        Kia.reset();
         float W0 = premW();
         if (cobTempH > 0) buildCobTemp(24, premHeadY, (vertical ? W0 - 32 : mapW) - 8, cobTempH);
         if (vertical) {
@@ -4057,6 +4062,7 @@ public class Main extends Activity {
             } else buildCobMusic(px, top, cobColW, hh);
             buildCobCar(vx, top, cw, hh);
         }
+        Kia.start();
     }
 
     /** Temperatura sobre el mapa: ícono, grados en grande, estado y máxima/mínima. */
@@ -4089,6 +4095,24 @@ public class Main extends Activity {
 
     /** Centro horizontal de una tarjeta inclinada a la altura y (el borde izquierdo se corre hacia la derecha al bajar). */
     private static float cobMid(float w, float hh, float sk, float y) { return (w + sk * Math.max(0, Math.min(1, y / hh))) / 2; }
+
+    /** Fondo de las tarjetas del tema Kia: rectas con dos esquinas cortadas (en claro, las de siempre sin inclinación). */
+    private Drawable kiaCardBg(int delay) {
+        if (Prem.kia() && !LIGHT) return new Kia.Card(14 * s, s, Kia.TL | Kia.BR, delay);
+        return new Cobalto.SkewCard(LIGHT, 24 * s, 0, s);
+    }
+
+    /** Entrada del arranque: el contenido aparece cuando termina de dibujarse el borde de su tarjeta. */
+    private void kiaFade(View v, long delay) {
+        if (!Kia.intro()) return;
+        v.setAlpha(0f);
+        v.animate().alpha(1f).setStartDelay(Kia.introWait(delay)).setDuration(450).start();
+    }
+
+    private void kiaReveal(ViewGroup card, long delay) {
+        if (!Kia.intro()) return;
+        for (int i = 0; i < card.getChildCount(); i++) kiaFade(card.getChildAt(i), delay + 700);
+    }
 
     /** Tema Kia en horizontal: música reducida a la carátula y vehículo grande. */
     private boolean kiaWide() { return Prem.kia() && !vertical; }
@@ -4188,8 +4212,8 @@ public class Main extends Activity {
 
     private void buildKiaAlerts(float x, float y, float w, float hh) {
         final FrameLayout card = new FrameLayout(this);
-        final float sk = cobSkew(w, hh) * 0.5f;
-        card.setBackground(new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
+        final float sk = 0;
+        card.setBackground(kiaCardBg(250));
         place(board, card, x, y, w, hh);
         premHeadViews.add(card);
         float tx = sk * 0.6f + 16, tw = w - tx - 14;
@@ -4200,13 +4224,14 @@ public class Main extends Activity {
         place(card, kiaAlertsBox, tx, 34, tw, hh - 34 - 10);
         card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showSettings(C_VEHICLE); } });
         kiaAlertsFill();
+        kiaReveal(card, 250);
     }
 
     /** Música del tema Kia: tarjeta horizontal con carátula, canción y artista, y abajo anterior / pausa / siguiente. */
     private void buildKiaMusic(float x, float y, float w, float hh) {
         final FrameLayout card = new FrameLayout(this);
-        final float sk = cobSkew(w, hh) * 0.5f;
-        card.setBackground(new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
+        final float sk = 0;
+        card.setBackground(kiaCardBg(0));
         place(board, card, x, y, w, hh);
         premHeadViews.add(card);
         float m = 14, ox = sk * 0.5f + m;
@@ -4221,7 +4246,8 @@ public class Main extends Activity {
         trackTv = tv("Nada sonando", 16, TEXT, true);
         trackTv.setSingleLine(true);
         trackTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        place(card, trackTv, tx, 14 + (d - 52) / 2 + 0, tw, 24);
+        place(card, trackTv, tx, 14 + (d - 52) / 2 + 0, tw - 32, 24);
+        place(card, new Kia.Eq(this), w - m - 24, 18, 22, 16);
         artistTv = tv("Radio, Bluetooth o USB", 13, MUTED, false);
         artistTv.setSingleLine(true);
         artistTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -4245,6 +4271,7 @@ public class Main extends Activity {
         next.setOnClickListener(goNext);
         card.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { showPlayerDiag(); return true; } });
         card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openMusicApp(); } });
+        kiaReveal(card, 0);
         renderTrack();
     }
 
@@ -4318,8 +4345,8 @@ public class Main extends Activity {
     /** Vehículo: velocímetro arriba (digital, analógico o mixto), el auto en el medio y el mantenimiento abajo. */
     private void buildCobCar(float x, float y, float w, float hh) {
         FrameLayout card = new FrameLayout(this);
-        final float sk = vertical ? 0 : cobSkew(w, hh);
-        card.setBackground(new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
+        final float sk = vertical || kiaWide() ? 0 : cobSkew(w, hh);
+        card.setBackground(kiaWide() ? kiaCardBg(500) : new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
         place(board, card, x, y, w, hh);
         premHeadViews.add(card);
         float m = 14;
@@ -4436,6 +4463,7 @@ public class Main extends Activity {
         card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
             if (oilStrip) badgeMenu(); else showSettings(C_VEHICLE);
         }});
+        if (kiaWide()) kiaReveal(card, 500);
     }
 
     /** Barra de arriba: saludo (o la hora con «Solo mapa»), íconos, «Solo mapa» y Ajustes. */
@@ -4833,11 +4861,8 @@ public class Main extends Activity {
         View bg = new View(this);
         GradientDrawable d = round(Prem.pill(LIGHT), pillH / 2);
         d.setStroke(Math.max(1, (int) s), Prem.pillEdge(LIGHT));
-        if (kiaBar && !LIGHT) {   // negro brillante: del gris oscuro de arriba al negro de abajo
-            d.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-            d.setColors(new int[]{0xFF262B32, 0xFF0B0D10, 0xFF040506});
-        }
-        bg.setBackground(d);
+        if (kiaBar && !LIGHT) bg.setBackground(new Kia.Card(10 * s, s, Kia.TR | Kia.BL, 800));   // barra recta con dos esquinas cortadas
+        else bg.setBackground(d);
         place(board, bg, px, py, pillW, pillH);
         float ic = Math.min(itemW - 18, 30 * ik);
         final boolean appStyle = "apps".equals(prefs.getString("dock_style", "circle"));
@@ -4865,6 +4890,7 @@ public class Main extends Activity {
             if (kiaBar) bx = i < kL ? px + 12 + kSlotL * i + (kSlotL - itemW) / 2
                 : px + 12 + kHalf + kGap + kSlotR * (i - kL) + (kSlotR - itemW) / 2;
             place(board, b, bx, py, itemW, pillH);
+            if (kiaBar) kiaFade(b, 800 + 700L + 60 * i);
             b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { runDock(idx); } });
             b.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { dockMenu(idx, null); return true; } });
         }
@@ -4874,6 +4900,7 @@ public class Main extends Activity {
             lg.setScaleType(ImageView.ScaleType.FIT_CENTER);
             float lw = kGap - 36, lh = lw * 95f / 420f;
             place(board, lg, px + 12 + kHalf + (kGap - lw) / 2, py + (pillH - lh) / 2, lw, lh);
+            kiaFade(lg, 1700);
         }
     }
 
@@ -5997,6 +6024,7 @@ public class Main extends Activity {
     private void setGps(boolean ok, float kmh) {
         lastKmh = kmh;
         lastOk = ok;
+        Kia.setSpeed(ok ? kmh : 0);
         if (idleView != null) {
             float iv = speedFix(useMph() ? kmh * 0.621371f : kmh);
             if (idleSpeedTv != null) idleSpeedTv.setText(ok ? String.valueOf(Math.round(kmh < 2 ? 0 : iv)) : "--");
@@ -6460,6 +6488,7 @@ public class Main extends Activity {
             boolean on = playingState != null ? playingState
                     : ((AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive();
             playIc.setImageBitmap(asset(on ? "ic/pause.png" : "ic/play_arrow.png"));
+            Kia.setPlaying(on);
         }
     }
 
@@ -7853,6 +7882,20 @@ public class Main extends Activity {
             offLbl, Math.max(0, java.util.Arrays.asList(SPEED_OFFSETS).indexOf(prefs.getString("speed_offset", "0"))), new IntCb() { public void on(int i) {
                 prefs.edit().putString("speed_offset", SPEED_OFFSETS[i]).apply(); rebuild(); showSettings(settingsCat);
             }});
+        if (Prem.kia()) {
+            LinearLayout kl = section(body, "Tema Kia");
+            segmented(kl, "Luz del borde", "La línea de luz que recorre las tarjetas y la barra", new String[]{"Sí", "No"}, prefs.getBoolean("kia_light", true) ? 0 : 1,
+                new IntCb() { public void on(int i) { prefs.edit().putBoolean("kia_light", i == 0).apply(); rebuild(); showSettings(settingsCat); } });
+            final int[] lim = {0, 60, 80, 90, 100, 110, 120};
+            String[] ll = new String[lim.length];
+            int sel = 0, curLim = prefs.getInt("kia_limit", 0);
+            for (int i = 0; i < lim.length; i++) {
+                ll[i] = i == 0 ? I18n.t("Apagado") : Math.round(toUnit(lim[i])) + unitLbl;
+                if (lim[i] == curLim) sel = i;
+            }
+            choice(kl, "Límite de velocidad", "La luz pasa a ámbar al superarlo y a rojo si lo pasas por más de un 10 %", ll, sel,
+                new IntCb() { public void on(int i) { prefs.edit().putInt("kia_limit", lim[i]).apply(); rebuild(); showSettings(settingsCat); } });
+        }
         LinearLayout mt = section(body, "Mantenimientos");
         row(mt, "Aceite, filtros, SOAT y más", "Ahora están en su propia sección", null, new Runnable() { public void run() { showSettings(C_MAINT); } });
     }
