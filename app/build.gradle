@@ -22,6 +22,16 @@ android {
     }
 
     signingConfigs {
+        // Llave fija de la versión de prueba (solo para esta rama personal): así cada APK nuevo se instala encima del anterior
+        // aunque el repositorio no tenga la llave de release en los secretos de GitHub.
+        kiaDebug {
+            storeFile file('kia-debug.jks')
+            storePassword 'android'
+            keyAlias 'kiadebug'
+            keyPassword 'android'
+            enableV1Signing true
+            enableV2Signing true
+        }
         if (ksPath) {
             release {
                 storeFile file(ksPath)
@@ -45,7 +55,7 @@ android {
             applicationIdSuffix '.debug'
             versionNameSuffix '-prueba'
             manifestPlaceholders = [appLabel: 'StradaOS Prueba']
-            if (ksPath) signingConfig signingConfigs.release
+            signingConfig ksPath ? signingConfigs.release : signingConfigs.kiaDebug
         }
     }
 
