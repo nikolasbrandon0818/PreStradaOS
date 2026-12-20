@@ -35,15 +35,15 @@ final class Cobalto {
     /** Color de acento que usa todo el launcher cuando el tema Kia está en uso. */
     static int kiaAccent(boolean light) { return light ? KIA_BLUE_LIGHT : KIA_BLUE; }
 
-    static int base(boolean light) { return light ? 0xFFE6ECF6 : kia ? 0xFF05141F : 0xFF060B18; }
+    static int base(boolean light) { return light ? 0xFFE6ECF6 : kia ? 0xFF000000 : 0xFF060B18; }
     // tarjetas: vidrio azul con el borde de arriba un poco más claro (degradado vertical)
-    static int glassTop(boolean light) { return light ? 0xD9FFFFFF : kia ? 0x701B4663 : 0x6E2D4C88; }
-    static int glassBottom(boolean light) { return light ? 0x99E4ECFA : kia ? 0x4A0A2233 : 0x4A0F1E44; }
-    static int glassEdge(boolean light) { return light ? 0xE6FFFFFF : kia ? 0x4D6FA6FF : 0x4D6E9BFF; }
-    static int pill(boolean light) { return light ? 0x4D8FA3C7 : kia ? 0xE6081B29 : 0xE60A1328; }
-    static int pillEdge(boolean light) { return light ? 0xB3FFFFFF : kia ? 0x4D6FA6FF : 0x4D6E9BFF; }
+    static int glassTop(boolean light) { return light ? 0xD9FFFFFF : kia ? 0xE62A3038 : 0x6E2D4C88; }
+    static int glassBottom(boolean light) { return light ? 0x99E4ECFA : kia ? 0xF2050608 : 0x4A0F1E44; }
+    static int glassEdge(boolean light) { return light ? 0xE6FFFFFF : kia ? 0x38FFFFFF : 0x4D6E9BFF; }
+    static int pill(boolean light) { return light ? 0x4D8FA3C7 : kia ? 0xF50B0D10 : 0xE60A1328; }
+    static int pillEdge(boolean light) { return light ? 0xB3FFFFFF : kia ? 0x40FFFFFF : 0x4D6E9BFF; }
     static int pillIcon(boolean light) { return light ? 0xFF1C2740 : 0xFFE4ECFF; }
-    static int soft(boolean light) { return light ? 0x14000000 : kia ? 0x1F6FA6FF : 0x1F8FB4FF; }
+    static int soft(boolean light) { return light ? 0x14000000 : kia ? 0x1AFFFFFF : 0x1F8FB4FF; }
     // el mapa casi transparente: domina el color del tema y se leen las calles (como la referencia)
     static float mapAlpha(boolean light) { return light ? 0.50f : 0.45f; }
 
@@ -53,15 +53,15 @@ final class Cobalto {
         boolean tall = h > w * 1.05f;
         float big = Math.max(w, h);
         p.setShader(new LinearGradient(0, 0, 0, h,
-            light ? new int[]{0xFFF1F5FC, 0xFFE2E9F5, 0xFFD5DFEF} : kia ? new int[]{0xFF0A2234, 0xFF05141F, 0xFF030B12} : new int[]{0xFF0C1834, 0xFF070D1F, 0xFF04070F},
+            light ? new int[]{0xFFF1F5FC, 0xFFE2E9F5, 0xFFD5DFEF} : kia ? new int[]{0xFF0A0C0F, 0xFF000000, 0xFF000000} : new int[]{0xFF0C1834, 0xFF070D1F, 0xFF04070F},
             new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-        glow(c, p, w * (tall ? 0.5f : 0.68f), h * (tall ? 0.62f : 0.28f), big * 0.55f, blue(), light ? 0.20f : 0.34f);
-        glow(c, p, w * (tall ? 0.15f : 0.12f), h * (tall ? 0.18f : 0.30f), big * 0.40f, ice(), light ? 0.16f : 0.14f);
+        glow(c, p, w * (tall ? 0.5f : 0.68f), h * (tall ? 0.62f : 0.28f), big * 0.55f, blue(), light ? 0.20f : kia ? 0.10f : 0.34f);
+        glow(c, p, w * (tall ? 0.15f : 0.12f), h * (tall ? 0.18f : 0.30f), big * 0.40f, ice(), light ? 0.16f : kia ? 0.05f : 0.14f);
         // reflejo: una franja clara muy suave cerca de la barra de apps
         float ry = h * (tall ? 0.90f : 0.86f);
         p.setShader(new LinearGradient(0, ry - h * 0.08f, 0, ry + h * 0.08f,
-            new int[]{0, Aurora.a(light ? 0xFFFFFFFF : ice(), light ? 0.55f : 0.10f), 0}, null, Shader.TileMode.CLAMP));
+            new int[]{0, Aurora.a(light ? 0xFFFFFFFF : kia ? 0xFFFFFFFF : ice(), light ? 0.55f : kia ? 0.07f : 0.10f), 0}, null, Shader.TileMode.CLAMP));
         c.drawRect(0, ry - h * 0.08f, w, ry + h * 0.08f, p);
         p.setShader(null);
     }
@@ -109,14 +109,16 @@ final class Cobalto {
     static final class SkewCard extends android.graphics.drawable.Drawable {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG),
             glow = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final boolean light;
+        private final boolean light, gloss;
         private final float rad, sk, stroke;
+        private final Paint shine = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Path path, side;
         private float g1x, g1y, g2x, g2y, gr;
         private Shader g1, g2, h1, h2;
 
         SkewCard(boolean light, float rad, float sk, float stroke) {
             this.light = light;
+            this.gloss = kia && !light;
             this.rad = rad;
             this.sk = sk;
             this.stroke = Math.max(1f, stroke);
@@ -134,6 +136,12 @@ final class Cobalto {
             path = shape(l, t, r, bt, sk, rad);
             side = edge(l, t, r, bt, sk, rad);
             int top = glassTop(light), bot = glassBottom(light);
+            if (gloss) {
+                // negro brillante: cristal casi opaco (gris oscuro arriba, negro abajo) y un reflejo diagonal
+                fill.setShader(new LinearGradient(l, t, l + w * 0.35f, bt, new int[]{top, bot}, null, Shader.TileMode.CLAMP));
+                shine.setShader(new LinearGradient(l, t, l + w * 0.55f, t + (bt - t) * 0.55f,
+                    new int[]{0x2EFFFFFF, 0x0FFFFFFF, 0x00FFFFFF}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            } else
             fill.setShader(new LinearGradient(l, t, r, bt * 0.4f + t * 0.6f,
                 new int[]{top, bot, bot & 0x00FFFFFF | ((((bot >>> 24) * 30) / 100) << 24), bot & 0x00FFFFFF},
                 new float[]{0f, 0.55f, 0.85f, 1f}, Shader.TileMode.CLAMP));
@@ -143,7 +151,7 @@ final class Cobalto {
             g1x = l + rad * 0.3f; g1y = t + rad * 0.3f;
             g2x = l + sk + rad * 0.3f; g2y = bt - rad * 0.3f;
             gr = rad * 2.6f;
-            int hot = light ? 0xCCFFFFFF : kia ? 0xF2E4F0FF : 0xF2D6ECFF, mid = light ? 0x40FFFFFF : kia ? 0x806FA6FF : 0x807FB6FF, soft = light ? 0x30FFFFFF : kia ? 0x556FA6FF : 0x557FB6FF;
+            int hot = light ? 0xCCFFFFFF : kia ? 0xCCFFFFFF : 0xF2D6ECFF, mid = light ? 0x40FFFFFF : kia ? 0x40FFFFFF : 0x807FB6FF, soft = light ? 0x30FFFFFF : kia ? 0x26FFFFFF : 0x557FB6FF;
             g1 = new android.graphics.RadialGradient(g1x, g1y, gr, new int[]{hot, mid, 0}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
             g2 = new android.graphics.RadialGradient(g2x, g2y, gr, new int[]{hot, mid, 0}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
             h1 = new android.graphics.RadialGradient(g1x, g1y, gr * 0.8f, new int[]{soft, 0}, null, Shader.TileMode.CLAMP);
@@ -153,6 +161,7 @@ final class Cobalto {
         @Override public void draw(Canvas c) {
             if (path == null) return;
             c.drawPath(path, fill);
+            if (gloss) c.drawPath(path, shine);
             c.drawPath(side, line);
             if (!light) {   // en oscuro: la luz que se ve en las puntas redondeadas
                 halo.setShader(h1); c.drawPath(side, halo);

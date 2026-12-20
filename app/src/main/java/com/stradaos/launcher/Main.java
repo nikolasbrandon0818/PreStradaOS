@@ -1895,6 +1895,7 @@ public class Main extends Activity {
 
     private void updateOilBadge() {
         startOdo();
+        if (kiaAlertsBox != null) kiaAlertsFill();
         // 2.20: con mantenimientos propios, el recuadro y la barra de arriba muestran el más próximo
         int ni = nearestMaint();
         badgeTask = ni;
@@ -4023,7 +4024,7 @@ public class Main extends Activity {
             bottom = cobCardsY;   // el difuminado termina donde empiezan las tarjetas
         } else {
             cobColW = 256 + Math.min(60, Math.max(0, ex) / 6f);
-            float px = W0 - 16 - 2 * cobColW;   // reproductor y vehículo pegados (como la referencia)
+            float px = W0 - 16 - (Prem.kia() ? 1.8f : 2f) * cobColW;   // reproductor y vehículo pegados (Kia: columnas más angostas, más mapa)
             mapY = premHeadY + (cobTempH > 0 ? cobTempH + 8 : 0);
             // el difuminado termina donde empieza el reproductor (un poco por debajo de su borde inclinado)
             mapW = px - 16 + cobSkew(cobColW, bottom - premHeadY) * 0.5f;
@@ -4035,6 +4036,7 @@ public class Main extends Activity {
 
     private void buildCobalto() {
         premHeadViews.clear();
+        kiaAlertsBox = null;
         float W0 = premW();
         if (cobTempH > 0) buildCobTemp(24, premHeadY, (vertical ? W0 - 32 : mapW) - 8, cobTempH);
         if (vertical) {
@@ -4045,13 +4047,13 @@ public class Main extends Activity {
             float top = premHeadY, hh = dockTop - (noDock ? 16 : 12) - top;
             // Kia: la música se reduce a la carátula (los mandos del volante cambian la canción) y el vehículo gana el espacio
             boolean kw = kiaWide();
-            float mw = kw ? cobColW * 0.75f : cobColW, cw = kw ? cobColW * 1.25f : cobColW;
+            float mw = kw ? cobColW * 1.0f : cobColW, cw = kw ? cobColW * 0.8f : cobColW;
             float vx = W0 - 16 - cw, px = vx - mw;
             if (kw) {
-                // música cuadrada arriba y, debajo, el viaje del día
-                float mh = Math.min(mw, hh * 0.52f);
+                // música horizontal con mandos arriba y, debajo, los avisos del vehículo
+                float mh = Math.max(130, Math.min(hh * 0.40f, 190));
                 buildKiaMusic(px, top, mw, mh);
-                buildKiaTrip(px, top + mh + 10, mw, hh - mh - 10);
+                buildKiaAlerts(px, top + mh + 10, mw, hh - mh - 10);
             } else buildCobMusic(px, top, cobColW, hh);
             buildCobCar(vx, top, cw, hh);
         }
@@ -4091,146 +4093,156 @@ public class Main extends Activity {
     /** Tema Kia en horizontal: música reducida a la carátula y vehículo grande. */
     private boolean kiaWide() { return Prem.kia() && !vertical; }
 
-    // ── viaje del día (tema Kia): kilómetros, tiempo en marcha, velocidad media y máxima, con la velocidad del GPS ──
-    private TextView tripKmTv, tripUnitTv, tripTimeTv, tripAvgTv, tripMaxTv;
-    private float tripM, tripS, tripMax;
-    private long tripDay = -1, tripTick, tripSaved;
+    // ── avisos (tema Kia): aceite, SOAT, tecnomecánica y demás mantenimientos, del más urgente al menos; la lista se acomoda ──
+    private LinearLayout kiaAlertsBox;
+    private float kiaAlertsH;
 
-    private static long localDay() {
-        long now = System.currentTimeMillis();
-        return (now + java.util.TimeZone.getDefault().getOffset(now)) / 86400000L;
-    }
+    private static final int AL_OK = 0xFF2DBE6C, AL_WARN = 0xFFFFB84D, AL_DUE = 0xFFFF5A5F;
 
-    private void tripLoad() {
-        if (tripDay != -1) return;
-        long d = localDay();
-        if (prefs.getLong("trip_day", -1) == d) {
-            tripM = prefs.getFloat("trip_m", 0); tripS = prefs.getFloat("trip_s", 0); tripMax = prefs.getFloat("trip_max", 0);
+    /** Rellena (o rehace) la lista de avisos. Se llama al armar la tarjeta y cada vez que cambia el kilometraje. */
+    private void kiaAlertsFill() {
+        final LinearLayout box = kiaAlertsBox;
+        if (box == null) return;
+        box.removeAllViews();
+        // [frac, nombre, ícono, texto, índice (-1 = aceite)]
+        List<Object[]> items = new ArrayList<Object[]>();
+        if (oilOn()) {
+            float left = oilNextKm() - odoKm(), iv = Math.max(1, prefs.getFloat("oil_interval_km", 5000));
+            boolean due = Math.round(toUnit(left)) <= 0;
+            items.add(new Object[]{(double) (left / iv), I18n.t("Aceite"), "water_drop", due ? I18n.t("¡Cambiar!") : fmtDist(left), -1});
         }
-        tripDay = d;
-    }
-
-    private void tripSave() {
-        prefs.edit().putLong("trip_day", tripDay).putFloat("trip_m", tripM).putFloat("trip_s", tripS).putFloat("trip_max", tripMax).apply();
-        tripSaved = SystemClock.elapsedRealtime();
-    }
-
-    private void tripReset() {
-        tripLoad();
-        tripM = 0; tripS = 0; tripMax = 0; tripDay = localDay();
-        tripSave();
-        tripShow();
-    }
-
-    /** Suma un tramo con cada dato del GPS: solo cuenta si el carro va a más de 3 km/h. */
-    private void tripStep(boolean ok, float kmh) {
-        long now = SystemClock.elapsedRealtime();
-        long dt = tripTick == 0 ? 0 : now - tripTick;
-        tripTick = now;
-        if (!ok) return;
-        tripLoad();
-        if (localDay() != tripDay) { tripM = 0; tripS = 0; tripMax = 0; tripDay = localDay(); }
-        if (kmh >= 3 && dt > 0 && dt <= 10000) {
-            tripM += kmh / 3.6f * (dt / 1000f);
-            tripS += dt / 1000f;
-            if (kmh > tripMax && kmh < 260) tripMax = kmh;
+        List<org.json.JSONObject> ml = maint();
+        for (int i = 0; i < ml.size(); i++) {
+            org.json.JSONObject o = ml.get(i);
+            items.add(new Object[]{taskFrac(o), taskName(o), taskIcon(o), taskLeftText(o), i});
         }
-        if (now - tripSaved > 20000) tripSave();
-        tripShow();
+        java.util.Collections.sort(items, new java.util.Comparator<Object[]>() {
+            public int compare(Object[] a, Object[] b) { return Double.compare((Double) a[0], (Double) b[0]); }
+        });
+        float avail = Math.max(40, kiaAlertsH - 44);
+        int n = items.size();
+        if (n == 0) {
+            TextView t = tv("Aún no hay avisos. Toca para agregar el SOAT, la tecnomecánica o el aceite.", 13, MUTED, false);
+            t.setSingleLine(false);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            box.addView(t, new LinearLayout.LayoutParams(-1, -1));
+            return;
+        }
+        // cada fila mide entre 34 y 56: pocas filas se ven más grandes; si no caben todas, la última dice «+N más»
+        float rowH = Math.max(34, Math.min(56, avail / n));
+        int fit = Math.max(1, (int) (avail / rowH));
+        int extra = Math.max(0, n - fit);
+        if (extra > 0) { rowH = 34; fit = Math.max(1, (int) (avail / rowH)); extra = Math.max(0, n - fit); }
+        int show = extra > 0 ? Math.max(1, fit - 1) : n;
+        if (extra > 0) extra = n - show;
+        for (int i = 0; i < show; i++) {
+            Object[] it = items.get(i);
+            double f = (Double) it[0];
+            final int idx = (Integer) it[4];
+            int col = f <= 0 ? AL_DUE : f < 0.15 ? AL_WARN : AL_OK;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout top = new LinearLayout(this);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView ic = icon((String) it[2], 16);
+            ic.setColorFilter(col);
+            top.addView(ic, new LinearLayout.LayoutParams((int) (16 * s), (int) (16 * s)));
+            TextView nm = tv((String) it[1], 13, TEXT, true);
+            nm.setSingleLine(true);
+            nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            nm.setPadding((int) (8 * s), 0, (int) (6 * s), 0);
+            top.addView(nm, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView lf = tv((String) it[3], 13, f <= 0 || f < 0.15 ? col : MUTED, true);
+            lf.setSingleLine(true);
+            top.addView(lf);
+            row.addView(top, new LinearLayout.LayoutParams(-1, -2));
+            if (rowH >= 40) {
+                FrameLayout bar = new FrameLayout(this);
+                bar.setBackground(round(0x26FFFFFF, 2));
+                final View fillV = new View(this);
+                fillV.setBackground(round(col, 2));
+                final float used = (float) Math.max(0.04, Math.min(1, 1 - f));
+                bar.addView(fillV, new FrameLayout.LayoutParams(0, -1));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, (int) (3 * s));
+                blp.topMargin = (int) (5 * s);
+                row.addView(bar, blp);
+                final FrameLayout barF = bar;
+                bar.post(new Runnable() { public void run() {
+                    ViewGroup.LayoutParams lp = fillV.getLayoutParams();
+                    lp.width = Math.max((int) (3 * s), (int) (barF.getWidth() * used));
+                    fillV.setLayoutParams(lp);
+                }});
+            }
+            row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                if (idx >= 0) taskMenu(idx); else oilMenu();
+            }});
+            box.addView(row, new LinearLayout.LayoutParams(-1, (int) (rowH * s)));
+        }
+        if (extra > 0) {
+            TextView more = tv("+" + extra + " más", 12, MUTED, false);
+            more.setGravity(Gravity.CENTER_VERTICAL);
+            box.addView(more, new LinearLayout.LayoutParams(-1, (int) (rowH * s)));
+        }
     }
 
-    private void tripShow() {
-        if (tripKmTv == null) return;
-        tripLoad();
-        boolean mph = useMph();
-        float k = mph ? 0.621371f : 1f;
-        tripKmTv.setText(String.format(I18n.loc, "%.1f", tripM / 1000f * k));
-        tripUnitTv.setText(mph ? "mi" : "km");
-        int mins = Math.round(tripS / 60f);
-        tripTimeTv.setText(mins >= 60 ? (mins / 60) + " h " + (mins % 60) + " min" : mins + " min");
-        float avg = tripS > 30 ? tripM / tripS * 3.6f * k : 0;
-        tripAvgTv.setText(Math.round(avg) + (mph ? " mph" : " km/h"));
-        tripMaxTv.setText(Math.round(tripMax * k) + (mph ? " mph" : " km/h"));
-    }
-
-    private void buildKiaTrip(float x, float y, float w, float hh) {
+    private void buildKiaAlerts(float x, float y, float w, float hh) {
         final FrameLayout card = new FrameLayout(this);
-        final float sk = cobSkew(w, hh) * 0.6f;
+        final float sk = cobSkew(w, hh) * 0.5f;
         card.setBackground(new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
         place(board, card, x, y, w, hh);
         premHeadViews.add(card);
         float tx = sk * 0.6f + 16, tw = w - tx - 14;
-        place(card, tv("Viaje de hoy", 12, MUTED, true), tx, 12, tw, 16);
-        LinearLayout big = new LinearLayout(this);
-        big.setBaselineAligned(true);
-        tripKmTv = tv("0,0", hh < 150 ? 26 : 32, TEXT, true);
-        tripUnitTv = tv("km", 14, MUTED, false);
-        tripUnitTv.setPadding((int) (6 * s), 0, 0, 0);
-        big.addView(tripKmTv);
-        big.addView(tripUnitTv);
-        float bh = hh < 150 ? 32 : 40;
-        place(card, big, tx, 30, tw, bh);
-        LinearLayout rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        tripTimeTv = tv("", 14, TEXT, true);
-        tripAvgTv = tv("", 14, TEXT, true);
-        tripMaxTv = tv("", 14, TEXT, true);
-        String[] lbl = {"En marcha", "Media", "Máxima"};
-        TextView[] val = {tripTimeTv, tripAvgTv, tripMaxTv};
-        for (int i = 0; i < 3; i++) {
-            LinearLayout r = new LinearLayout(this);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.addView(tv(lbl[i], 12, MUTED, false), new LinearLayout.LayoutParams(0, -2, 1));
-            val[i].setGravity(Gravity.RIGHT);
-            r.addView(val[i]);
-            rows.addView(r, new LinearLayout.LayoutParams(-1, 0, 1));
-        }
-        float ry = 30 + bh + 6;
-        place(card, rows, tx, ry, tw, Math.max(48, hh - ry - 10));
-        card.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) {
-            new TB(Main.this, dlg()).setTitle("Viaje de hoy").setMessage("¿Empezar un viaje nuevo? Los kilómetros, el tiempo y las velocidades vuelven a cero.")
-                .setPositiveButton("Reiniciar", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w2) { tripReset(); toast("Viaje reiniciado"); } })
-                .setNegativeButton("Cancelar", null).show();
-            return true;
-        }});
-        tripShow();
+        place(card, tv("Avisos", 12, MUTED, true), tx, 12, tw, 16);
+        kiaAlertsH = hh;
+        kiaAlertsBox = new LinearLayout(this);
+        kiaAlertsBox.setOrientation(LinearLayout.VERTICAL);
+        place(card, kiaAlertsBox, tx, 34, tw, hh - 34 - 10);
+        card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showSettings(C_VEHICLE); } });
+        kiaAlertsFill();
     }
 
-    /** Música mínima: solo la carátula redonda con el avance. Tocar abre la música, deslizar cambia de canción, mantener = diagnóstico. */
+    /** Música del tema Kia: tarjeta horizontal con carátula, canción y artista, y abajo anterior / pausa / siguiente. */
     private void buildKiaMusic(float x, float y, float w, float hh) {
         final FrameLayout card = new FrameLayout(this);
-        final float sk = cobSkew(w, hh);
+        final float sk = cobSkew(w, hh) * 0.5f;
         card.setBackground(new Cobalto.SkewCard(LIGHT, 24 * s, sk * s, s));
         place(board, card, x, y, w, hh);
         premHeadViews.add(card);
-        float d = Math.max(48, Math.min(w - sk - 18, hh * 0.5f));
-        float y0 = Math.max(8, (hh - d) / 2);
+        float m = 14, ox = sk * 0.5f + m;
+        float ps = Math.max(44, Math.min(56, hh * 0.30f)), bs = ps - 8;
+        float d = Math.max(48, Math.min(hh - ps - 38, w * 0.34f));
         playerArt = new PlayerArt(this, s, asset("ic/music_note.png"));
-        place(card, playerArt, cobMid(w, hh, sk, y0 + d / 2) - d / 2, y0, d, d);
-        // el resto de la pantalla sigue actualizando estos datos: existen pero no se ven
+        place(card, playerArt, ox, 12, d, d);
+        float tx = ox + d + 12, tw = w - tx - m;
         sourceTv = tv("", 11, RED, true);
-        trackTv = tv("", 12, TEXT, true);
-        artistTv = tv("", 12, MUTED, false);
+        sourceTv.setGravity(Gravity.LEFT);
+        place(card, sourceTv, tx, 14, tw, 16);
+        trackTv = tv("Nada sonando", 16, TEXT, true);
+        trackTv.setSingleLine(true);
+        trackTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        place(card, trackTv, tx, 14 + (d - 52) / 2 + 0, tw, 24);
+        artistTv = tv("Radio, Bluetooth o USB", 13, MUTED, false);
+        artistTv.setSingleLine(true);
+        artistTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        place(card, artistTv, tx, 14 + (d - 52) / 2 + 26, tw, 20);
+        sourceTv.setVisibility(View.GONE);
         timePosTv = tv("", 11, MUTED, false);
-        playIc = new ImageView(this);
-        View[] hidden = {sourceTv, trackTv, artistTv, timePosTv, playIc};
-        for (View hv : hidden) { hv.setVisibility(View.GONE); card.addView(hv, new FrameLayout.LayoutParams(1, 1)); }
+        timePosTv.setVisibility(View.GONE);
+        card.addView(timePosTv, new FrameLayout.LayoutParams(1, 1));
+        float ry = hh - ps - 12, cx = (w + sk * 0.5f) / 2, sp = Math.max(8, Math.min(26, (w - ps - 2 * bs) / 5));
+        final View prev = circleIcon("skip_previous", bs, bs * 0.56f, 0), next = circleIcon("skip_next", bs, bs * 0.56f, 0);
+        prev.setBackground(round(Prem.soft(LIGHT), bs / 2));
+        next.setBackground(round(Prem.soft(LIGHT), bs / 2));
+        View play = circleIcon("play_arrow", ps, ps * 0.5f, RED);
+        place(card, prev, cx - ps / 2 - sp - bs, ry + (ps - bs) / 2, bs, bs);
+        place(card, play, cx - ps / 2, ry, ps, ps);
+        place(card, next, cx + ps / 2 + sp, ry + (ps - bs) / 2, bs, bs);
+        playIc = (ImageView) ((FrameLayout) play).getChildAt(0);
         final View.OnClickListener goPrev = mediaClick(KeyEvent.KEYCODE_MEDIA_PREVIOUS), goNext = mediaClick(KeyEvent.KEYCODE_MEDIA_NEXT);
-        card.setOnTouchListener(new View.OnTouchListener() {
-            float x0, y0;
-            public boolean onTouch(View v, MotionEvent e) {
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { x0 = e.getX(); y0 = e.getY(); return false; }
-                if (e.getActionMasked() != MotionEvent.ACTION_UP) return false;
-                float dx = e.getX() - x0, dy = e.getY() - y0;
-                if (Math.abs(dx) < 40 * s || Math.abs(dx) < 2 * Math.abs(dy)) return false;
-                MotionEvent c = MotionEvent.obtain(e);
-                c.setAction(MotionEvent.ACTION_CANCEL);
-                v.onTouchEvent(c);
-                c.recycle();
-                (dx < 0 ? goNext : goPrev).onClick(v);
-                return true;
-            }
-        });
+        prev.setOnClickListener(goPrev);
+        play.setOnClickListener(mediaClick(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        next.setOnClickListener(goNext);
         card.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { showPlayerDiag(); return true; } });
         card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openMusicApp(); } });
         renderTrack();
@@ -4311,6 +4323,7 @@ public class Main extends Activity {
         place(board, card, x, y, w, hh);
         premHeadViews.add(card);
         float m = 14;
+        final boolean oilStrip = oilHome && !kiaWide();   // en Kia los avisos tienen su propia tarjeta
         // nombre del vehículo y su etiqueta en el color de acento (la de Tu vehículo, como en el inicio de siempre)
         LinearLayout nameRow = new LinearLayout(this);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -4363,9 +4376,9 @@ public class Main extends Activity {
         }
         // la foto de Tu vehículo (como el inicio de siempre). Recortada (fondo transparente): completa y centrada, con
         // sombra suave. Con fondo: recuadro redondeado. Sin foto: tocar para ponerla.
-        float cy = top + gh + (carSpeed ? 4 : 0), ch = (oilHome ? stripY - 8 : hh - 12) - cy;
+        float cy = top + gh + (carSpeed ? 4 : 0), ch = (oilStrip ? stripY - 8 : hh - 12) - cy;
         float px0 = sk * (cy + ch) / hh + m, pw = w - m - px0;
-        final boolean oilTap = oilHome;
+        final boolean oilTap = oilStrip;
         View.OnClickListener cardTap = new View.OnClickListener() { public void onClick(View v) {
             if (oilTap) badgeMenu(); else showSettings(C_VEHICLE);
         }};
@@ -4418,10 +4431,10 @@ public class Main extends Activity {
             ph.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pickPhoto(); } });
         }
         float ox = sk * (stripY + stripH) / hh + m;   // la barrita del mantenimiento sigue el borde inclinado
-        if (oilHome) premOilStrip(card, ox, stripY, w - ox - m, stripH);
+        if (oilStrip) premOilStrip(card, ox, stripY, w - ox - m, stripH);
         else { oilValTv = null; oilBar = null; oilBarBg = null; oilLblTv = null; oilIc = null; }
         card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
-            if (oilHome) badgeMenu(); else showSettings(C_VEHICLE);
+            if (oilStrip) badgeMenu(); else showSettings(C_VEHICLE);
         }});
     }
 
@@ -4820,6 +4833,10 @@ public class Main extends Activity {
         View bg = new View(this);
         GradientDrawable d = round(Prem.pill(LIGHT), pillH / 2);
         d.setStroke(Math.max(1, (int) s), Prem.pillEdge(LIGHT));
+        if (kiaBar && !LIGHT) {   // negro brillante: del gris oscuro de arriba al negro de abajo
+            d.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            d.setColors(new int[]{0xFF262B32, 0xFF0B0D10, 0xFF040506});
+        }
         bg.setBackground(d);
         place(board, bg, px, py, pillW, pillH);
         float ic = Math.min(itemW - 18, 30 * ik);
@@ -5980,7 +5997,6 @@ public class Main extends Activity {
     private void setGps(boolean ok, float kmh) {
         lastKmh = kmh;
         lastOk = ok;
-        tripStep(ok, kmh);
         if (idleView != null) {
             float iv = speedFix(useMph() ? kmh * 0.621371f : kmh);
             if (idleSpeedTv != null) idleSpeedTv.setText(ok ? String.valueOf(Math.round(kmh < 2 ? 0 : iv)) : "--");
